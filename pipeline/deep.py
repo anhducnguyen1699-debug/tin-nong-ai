@@ -7,6 +7,7 @@ mã này chỉ liệt kê việc cần làm, kiểm khuôn bài, lưu và xuất
   python -m pipeline.deep draft <mã> < bai.md  # kiểm khuôn, tách câu cần bằng chứng, ra đề đối chiếu
   python -m pipeline.deep verify <mã> < kq     # ghi kết quả của tác tử đối chiếu; máy soát lại đoạn trích
   python -m pipeline.deep write <mã>           # lưu bài khi mọi câu đã có bằng chứng
+  python -m pipeline.deep show <mã>            # in bài đã lưu (để viết thêm mục Cập nhật)
   python -m pipeline.deep render               # xuất lại trang out/preview.html
 
 Luật viết bài: pipeline/prompts/deep.md. Luật đối chiếu: pipeline/prompts/verify.md
@@ -21,7 +22,7 @@ from pathlib import Path
 from . import db
 from .config import ROOT, load_settings
 from .main import DEFAULT_DB
-from .verify import (LABEL, SOURCES_DIR, VerifyError, apply_answer, extract_claims, failing, fetch_source, fresh_state,
+from .verify import (LABEL, SOURCES_DIR, VerifyError, apply_answer, extract_claims, failing, fetch_source, fresh_state, seed_history,
                      load_state, new_draft, parse_answer, read_source, save_source, save_state, state_path,
                      summarize, verification_block, verify_task)
 
@@ -34,6 +35,7 @@ SECTIONS = [
     "Theo dõi tiếp",
 ]
 SOURCES_HEADING = "Nguồn"
+UPDATE_PREFIX = "cập nhật"  # mục "## Cập nhật 29/11" cho tin cũ có diễn biến mới
 CITE = re.compile(r"\[(\d+)\]")
 QUOTE = re.compile(r"[“\"]([^”\"]{2,})[”\"]")
 
@@ -112,20 +114,26 @@ def parse_article(text: str, settings: dict) -> dict:
         if not body:
             raise ArticleError(f"Mục '{name}' đang trống.")
         body_sections.append({"heading": name, "body": body})
+    updates = [{"heading": k, "body": "\n".join(v).strip()} for k, v in sections.items()
+               if _norm(k).startswith(UPDATE_PREFIX) and "\n".join(v).strip()]
+    for u in updates:
+        if word_count(u["body"]) > cfg.get("update_max_words", 400):
+            raise ArticleError(f"Mục '{u['heading']}' dài quá {cfg.get('update_max_words', 400)} từ: chỉ viết phần mới.")
     body_text = "\n".join(s["body"] for s in body_sections)
 
     words = word_count(body_text) + word_count(" ".join(sapo))
     if not cfg["min_words"] <= words <= cfg["max_words"]:
         raise ArticleError(f"Bài dài {words} từ, cần trong khoảng {cfg['min_words']}–{cfg['max_words']}.")
 
-    cited = {int(n) for n in CITE.findall(body_text + " ".join(sapo))}
+    all_text = body_text + " ".join(sapo) + "\n".join(u["body"] for u in updates)
+    cited = {int(n) for n in CITE.findall(all_text)}
     unknown = sorted(cited - set(ids))
     if unknown:
         raise ArticleError(f"Mã nguồn {unknown} được dẫn trong bài nhưng không có trong mục Nguồn.")
     if not cited:
         raise ArticleError("Bài chưa dẫn nguồn nào bằng [n].")
 
-    for q in QUOTE.findall(body_text):
+    for q in QUOTE.findall(all_text):
         if word_count(q) > cfg["max_quote_words"]:
             raise ArticleError(f"Trích dẫn nguyên văn dài quá {cfg['max_quote_words']} từ, hãy diễn đạt lại: “{q[:80]}…”")
 
@@ -140,6 +148,7 @@ def parse_article(text: str, settings: dict) -> dict:
         "title": title,
         "sapo": " ".join(sapo).strip(),
         "sections": body_sections,
+        "updates": updates,
         "sources": sources,
         "words": words,
         "full_sources": full,
@@ -157,16 +166,39 @@ def list_pending(conn, settings: dict) -> str:
     out = [f"{len(events)} sự kiện cần bài phân tích (làm theo thứ tự, điểm cao trước). Luật: pipeline/prompts/deep.md\n"]
     for e in events:
         card = json.loads(e["card_json"]) if e["card_json"] else None
-        out.append(f"=== Sự kiện {e['id']} · {e['score']}/10 · {e['source_count']} nguồn ===")
+        out.append(f"=== Sự kiện {e['id']} · {e['score']}/10 · {e['source_count']} nguồn · "
+                   + ("VIẾT BÀI MỚI ===" if e["mode"] == "moi" else "CHỈ VIẾT THÊM MỤC CẬP NHẬT ==="))
         out.append(f"Tiêu đề: {card['title_vi'] if card else e['title']}")
+        if e["mode"] == "cap_nhat":
+            out.append(f"Có gì mới: {(card or {}).get('what_changed') or '(xem các bài mới bên dưới)'}")
+            out.append("Cách làm: chép lại nguyên bài cũ (in bằng `deep show " + str(e["id"]) + "`), thêm mục "
+                       "`## Cập nhật dd/mm` ngay dưới sapo (tối đa 400 từ, chỉ nêu phần mới, có dẫn nguồn), sửa câu cũ "
+                       "nào đã lỗi thời. Câu cũ giữ nguyên thì không phải đối chiếu lại.")
         if card:
             out += [f"  • {kp['text']}" for kp in card["key_points"]]
-        out.append("Nguồn đã thu thập (đọc toàn văn từng bài):")
-        for a in db.event_articles(conn, e["id"]):
+        arts = db.event_articles(conn, e["id"])
+        if e["mode"] == "cap_nhat":
+            arts = db.articles_since(conn, e["id"], e["article_at"]) or arts
+        out.append("Nguồn " + ("mới sau bài cũ" if e["mode"] == "cap_nhat" else "đã thu thập") + " (đọc toàn văn từng bài):")
+        for a in arts:
             hint = "  ← Google News: tìm bài gốc bằng WebSearch theo tiêu đề + tên báo" if a["origin"] == "google_news" else ""
             out.append(f"  - [{a['source']}] {a['title']}\n    {a['url']}{hint}")
         out.append(f"Tải nguồn: .venv/bin/python -m pipeline.deep fetch {e['id']} <url>  ·  "
                    f"Gửi bản nháp: .venv/bin/python -m pipeline.deep draft {e['id']} <<'EOF' ... EOF\n")
+    return "\n".join(out)
+
+
+def to_markdown(article: dict) -> str:
+    """Bài đã lưu → markdown đúng khuôn, để viết thêm mục Cập nhật mà không phải gõ lại."""
+    out = [f"# {article['title']}", f"> {article['sapo']}", ""]
+    for u in article.get("updates", []):
+        out += [f"## {u['heading']}", u["body"], ""]
+    for sec in article["sections"]:
+        out += [f"## {sec['heading']}", sec["body"], ""]
+    out.append(f"## {SOURCES_HEADING}")
+    for x in article["sources"]:
+        kind = "nguồn gốc" if x["kind"] == "goc" else "báo"
+        out.append(f"{x['id']} | {x['name']} | {x['url']} | {kind} | {'toàn văn' if x['full'] else 'chỉ tiêu đề'} | {x['note']}")
     return "\n".join(out)
 
 
@@ -180,7 +212,13 @@ def cmd_draft(conn, settings, event_id: int, text: str, base: Path) -> int:
     except ArticleError as e:
         print(f"CHƯA NHẬN: {e}")
         return 2
-    missing = [s["id"] for s in article["sources"] if s["full"] and read_source(event_id, s["url"], base) is None]
+    # Viết thêm mục Cập nhật cho bài cũ đã kiểm chứng: nguồn cũ không phải tải lại, câu cũ giữ kết quả đối chiếu
+    row = conn.execute("SELECT article_json FROM events WHERE id=?", (event_id,)).fetchone()
+    prev = json.loads(row["article_json"]) if row and row["article_json"] else None
+    prev_verified = prev if prev and prev.get("verification") else None
+    prev_urls = {x["url"] for x in prev_verified["sources"]} if prev_verified else set()
+    missing = [s["id"] for s in article["sources"]
+               if s["full"] and s["url"] not in prev_urls and read_source(event_id, s["url"], base) is None]
     if missing:
         print(f"CHƯA NHẬN: nguồn {missing} ghi 'toàn văn' nhưng chưa lưu file. Chạy `deep fetch {event_id} <url>` "
               "(hoặc `deep save` nếu phải đọc bằng WebFetch), hoặc đổi thành 'chỉ tiêu đề'.")
@@ -189,6 +227,8 @@ def cmd_draft(conn, settings, event_id: int, text: str, base: Path) -> int:
     state = load_state(event_id, base)
     if state.get("written"):
         state = fresh_state(state.get("history"))  # viết lại bài: bắt đầu vòng mới
+    if state["rounds"] == 0 and prev_verified:
+        state["history"] = {**seed_history(prev_verified), **state.get("history", {})}
     if state["rounds"] >= max_rounds:
         print(f"DỪNG: đã qua {max_rounds - 1} vòng sửa mà vẫn còn câu chưa có bằng chứng. "
               "Bỏ sự kiện này và ghi vào báo cáo: 'bỏ vì không kiểm chứng được'.")
@@ -278,7 +318,7 @@ def main(argv=None) -> int:
         c = sub.add_parser(name)
         c.add_argument("event_id", type=int)
         c.add_argument("url")
-    for name in ("draft", "verify", "write"):
+    for name in ("draft", "verify", "write", "show"):
         sub.add_parser(name).add_argument("event_id", type=int)
     sub.add_parser("render")
     args = p.parse_args(argv)
@@ -306,6 +346,13 @@ def main(argv=None) -> int:
     conn = db.connect(args.db)
     if args.cmd == "list":
         print(list_pending(conn, settings))
+        return 0
+    if args.cmd == "show":
+        row = conn.execute("SELECT article_json FROM events WHERE id=?", (args.event_id,)).fetchone()
+        if not row or not row["article_json"]:
+            print(f"Sự kiện {args.event_id} chưa có bài.")
+            return 1
+        print(to_markdown(json.loads(row["article_json"])))
         return 0
     if args.cmd == "draft":
         return cmd_draft(conn, settings, args.event_id, sys.stdin.read(), base)

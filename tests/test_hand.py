@@ -52,8 +52,24 @@ def test_parse_summarize_answer():
     lines = ["Tiêu đề", "Ý 1", "1", "Ý 2", "2", "Ý 3", "1", "Vì sao", "Nên làm", "dau_tu,nghe_y", "1"]
     out = json.loads(parse_answer("summarize", "\n".join(lines), ""))
     assert out["affected_goals"] == ["dau_tu", "nghe_y"] and out["is_investment_related"] is True
-    with pytest.raises(ValueError, match="11 dòng"):
+    assert out["what_changed"] == ""
+    out = json.loads(parse_answer("summarize", "\n".join(lines + ["Canada công bố thuế trả đũa"]), ""))
+    assert out["what_changed"] == "Canada công bố thuế trả đũa"
+    out = json.loads(parse_answer("summarize", "\n".join(lines + ["-"]), ""))
+    assert out["what_changed"] == ""
+    with pytest.raises(ValueError, match="12 dòng"):
         parse_answer("summarize", "\n".join(lines[:5]), "")
+
+
+def test_skip_unsampled_caps_google_news(tmp_path):
+    conn = db.connect(tmp_path / "t.db")
+    items = [(f"g{i}", Article(url=f"https://news.google.com/{i}", title=f"G {i}", source=f"Báo nhỏ {i}",
+                               origin="google_news")) for i in range(20)]
+    items += [(f"r{i}", Article(url=f"https://r.com/{i}", title=f"R {i}", source=f"RSS {i % 3}")) for i in range(9)]
+    db.insert_articles(conn, items)
+    db.skip_unsampled(conn, 36, keep=10, google_news_share=0.4)
+    kept = conn.execute("SELECT origin FROM articles WHERE scored_at IS NULL").fetchall()
+    assert len(kept) == 10 and sum(1 for r in kept if r["origin"] == "google_news") == 4
 
 
 def test_preference_examples_fall_back_to_golden(tmp_path, monkeypatch):

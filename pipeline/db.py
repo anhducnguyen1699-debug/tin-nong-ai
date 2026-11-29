@@ -108,6 +108,7 @@ MIGRATIONS = {
     ("events", "article_json", "TEXT"),
     ("events", "article_at", "TEXT"),
     ("events", "article_source_count", "INTEGER DEFAULT 0"),
+    ("events", "dev_at", "TEXT"),   # lần gần nhất sự kiện có diễn biến mới thật (không tính báo đưa lại)
 }
 
 
@@ -153,13 +154,7 @@ def unscored_articles(conn, max_age_hours: int, limit: int | None = None) -> lis
     return conn.execute(sql, params).fetchall()
 
 
-def skip_unsampled(conn, max_age_hours: int, keep: int) -> int:
-    """Giữ lại tối đa `keep` bài chưa chấm để đem đi chấm, lấy đều theo nguồn (mỗi nguồn lần lượt một bài,
-    bài mới trước; Hacker News xếp đầu vì có điểm nóng). Bài còn lại đánh dấu 'bo_mau' để không chấm lại.
-    Trả về số bài bị bỏ."""
-    rows = unscored_articles(conn, max_age_hours)
-    if len(rows) <= keep:
-        return 0
+def _round_robin(rows: list, keep: int) -> list[int]:
     queues: dict[str, list[int]] = {}
     for r in sorted(rows, key=lambda r: r["origin"] != "hacker_news"):
         queues.setdefault(r["source"], []).append(r["id"])
@@ -168,7 +163,24 @@ def skip_unsampled(conn, max_age_hours: int, keep: int) -> int:
         for q in queues.values():
             if q and len(picked) < keep:
                 picked.append(q.pop(0))
-    skipped = [r["id"] for r in rows if r["id"] not in set(picked)]
+    return picked
+
+
+def skip_unsampled(conn, max_age_hours: int, keep: int, google_news_share: float = 0.4) -> int:
+    """Giữ lại tối đa `keep` bài chưa chấm để đem đi chấm, lấy đều theo nguồn (mỗi nguồn lần lượt một bài,
+    bài mới trước; Hacker News xếp đầu vì có điểm nóng). Bài Google News chỉ chiếm tối đa `google_news_share`
+    số bài giữ lại: kết quả tìm theo từ khóa cố định thường là nhiều báo nhỏ đưa lại cùng một chuyện.
+    Bài còn lại đánh dấu 'bo_mau' để không chấm lại. Trả về số bài bị bỏ."""
+    rows = unscored_articles(conn, max_age_hours)
+    if len(rows) <= keep:
+        return 0
+    gn = [r for r in rows if r["origin"] == "google_news"]
+    other = [r for r in rows if r["origin"] != "google_news"]
+    gn_quota = min(len(gn), round(keep * google_news_share))
+    picked = _round_robin(other, keep - gn_quota)
+    picked += _round_robin(gn, keep - len(picked))
+    picked_set = set(picked)
+    skipped = [r["id"] for r in rows if r["id"] not in picked_set]
     now = iso(now_utc())
     conn.executemany("UPDATE articles SET scored_at=?, reason='bo_mau' WHERE id=?", [(now, i) for i in skipped])
     conn.commit()
@@ -241,6 +253,7 @@ def recompute_event(conn, event_id: int, weights: dict) -> dict:
 
 
 def events_needing_card(conn, min_score: float, resummarize_after_hours: int, new_sources: int, limit: int):
+    """Sự kiện chưa có thẻ, hoặc có thẻ từ lâu và đã có thêm nguồn (để AI xét xem có diễn biến mới không)."""
     cutoff = iso(now_utc() - timedelta(hours=resummarize_after_hours))
     return conn.execute(
         """SELECT * FROM events WHERE score >= ? AND (
@@ -251,25 +264,46 @@ def events_needing_card(conn, min_score: float, resummarize_after_hours: int, ne
     ).fetchall()
 
 
-def save_card(conn, event_id: int, card: dict, source_count: int) -> None:
+def articles_since(conn, event_id: int, since: str | None) -> list[sqlite3.Row]:
+    """Bài của sự kiện được thu thập sau một thời điểm (bài mới kể từ lần viết thẻ trước)."""
+    return conn.execute(
+        "SELECT * FROM articles WHERE event_id = ? AND fetched_at > ? ORDER BY importance DESC, published_at DESC",
+        (event_id, since or ""),
+    ).fetchall()
+
+
+def save_card(conn, event_id: int, card: dict, source_count: int, developed: bool = False) -> None:
+    """Lưu thẻ. developed=True khi thẻ cũ được viết lại vì có diễn biến mới thật."""
+    now = iso(now_utc())
     conn.execute(
-        "UPDATE events SET title_vi=?, card_json=?, card_at=?, card_source_count=? WHERE id=?",
-        (card.get("title_vi"), json.dumps(card, ensure_ascii=False), iso(now_utc()), source_count, event_id),
+        "UPDATE events SET title_vi=?, card_json=?, card_at=?, card_source_count=?, "
+        "dev_at=CASE WHEN ? THEN ? ELSE dev_at END WHERE id=?",
+        (card.get("title_vi"), json.dumps(card, ensure_ascii=False), now, source_count, developed, now, event_id),
     )
+    conn.commit()
+
+
+def mark_card_checked(conn, event_id: int, source_count: int) -> None:
+    """Có thêm nguồn nhưng chỉ là báo đưa lại: giữ thẻ cũ, ghi nhận đã xét để không hỏi lại ngay."""
+    conn.execute("UPDATE events SET card_at=?, card_source_count=? WHERE id=?",
+                 (iso(now_utc()), source_count, event_id))
     conn.commit()
 
 
 def events_needing_article(conn, min_score: float, since_hours: int, rewrite_after_hours: int,
                            new_sources: int, limit: int) -> list[sqlite3.Row]:
-    """Sự kiện trong bản tin hôm nay, đủ điểm, chưa có bài phân tích (hoặc có thêm nguồn mới từ lâu)."""
+    """Sự kiện cần bài phân tích:
+    - tin mới hôm nay (hoặc tin cũ vừa có diễn biến) chưa có bài: viết đủ bài;
+    - đã có bài nhưng có diễn biến mới sau lần viết: chỉ viết thêm mục "Cập nhật".
+    Báo khác đưa lại cùng chuyện không làm bài bị viết lại."""
     since = iso(now_utc() - timedelta(hours=since_hours))
-    cutoff = iso(now_utc() - timedelta(hours=rewrite_after_hours))
     return conn.execute(
-        """SELECT * FROM events WHERE score >= ? AND last_updated >= ? AND (
-               article_json IS NULL
-               OR (article_at < ? AND source_count - COALESCE(article_source_count, 0) >= ?)
+        """SELECT *, CASE WHEN article_json IS NULL THEN 'moi' ELSE 'cap_nhat' END AS mode
+           FROM events WHERE score >= ? AND (
+               (article_json IS NULL AND (first_seen >= ? OR dev_at >= ?))
+               OR (article_json IS NOT NULL AND dev_at >= ? AND dev_at > article_at)
            ) ORDER BY score DESC LIMIT ?""",
-        (min_score, since, cutoff, new_sources, limit),
+        (min_score, since, since, since, limit),
     ).fetchall()
 
 
@@ -282,10 +316,14 @@ def save_article(conn, event_id: int, article: dict, source_count: int) -> None:
 
 
 def events_for_preview(conn, since_hours: int, min_score: float) -> list[sqlite3.Row]:
+    """Tin mới (xuất hiện lần đầu trong khoảng thời gian) và tin cũ có diễn biến mới thật.
+    Tin cũ chỉ được báo khác đưa lại thì không hiện. Cột is_new = 1 với tin mới."""
     since = iso(now_utc() - timedelta(hours=since_hours))
     return conn.execute(
-        "SELECT * FROM events WHERE last_updated >= ? AND score >= ? ORDER BY score DESC",
-        (since, min_score),
+        """SELECT *, (first_seen >= ?) AS is_new FROM events
+           WHERE score >= ? AND (first_seen >= ? OR dev_at >= ?)
+           ORDER BY is_new DESC, score DESC""",
+        (since, min_score, since, since),
     ).fetchall()
 
 

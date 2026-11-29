@@ -24,7 +24,10 @@ def build_data(conn, settings: dict, since_hours: int = 24, byline: str = "") ->
     for e in db.events_for_preview(conn, since_hours, show_min):
         arts = db.event_articles(conn, e["id"])
         top = arts[0] if arts else None
+        card = json.loads(e["card_json"]) if e["card_json"] else None
         events.append({
+            "is_new": bool(e["is_new"]),
+            "what_changed": (card or {}).get("what_changed", "") if not e["is_new"] else "",
             "key": event_key(e),
             "id": e["id"],
             "category": e["category"],
@@ -36,7 +39,7 @@ def build_data(conn, settings: dict, since_hours: int = 24, byline: str = "") ->
             "title": e["title"],
             "reason": top["reason"] if top else "",
             "summary": (top["summary"] or "")[:400] if top else "",
-            "card": json.loads(e["card_json"]) if e["card_json"] else None,
+            "card": card,
             "article": json.loads(e["article_json"]) if e["article_json"] else None,
             "articles": [{"source": a["source"], "title": a["title"], "url": a["url"]} for a in arts[:8]],
         })

@@ -10,9 +10,9 @@
             c là a (AI & công nghệ), t (thời sự & kinh tế) hoặc b (bỏ qua)
 - cluster:  các cụm cách nhau bởi khoảng trắng hoặc xuống dòng, dạng  nhan:1,2,3  (sự kiện mới)
             hoặc  e<mã>:4,5  (gắn vào sự kiện có sẵn). Bài không nhắc tới thành sự kiện riêng.
-- summarize: đúng 11 dòng: tiêu đề | ý 1 | nguồn ý 1 | ý 2 | nguồn ý 2 | ý 3 | nguồn ý 3 |
+- summarize: đúng 12 dòng: tiêu đề | ý 1 | nguồn ý 1 | ý 2 | nguồn ý 2 | ý 3 | nguồn ý 3 |
             vì sao quan trọng | nên làm gì | mục tiêu (dau_tu,nghe_y,dia_chinh_tri cách nhau bằng dấu phẩy) |
-            có nói tới đầu tư (1/0)
+            có nói tới đầu tư (1/0) | có gì mới (chỉ khi đề có THẺ CŨ; không có diễn biến mới thật thì ghi -)
 """
 import argparse
 import html
@@ -53,8 +53,12 @@ def show(task: dict) -> str:
         out.append("Trả lời: nhan:1,2,3 (sự kiện mới) hoặc e<mã>:4,5 (sự kiện có sẵn); bài không nhắc tới thành sự kiện riêng")
         out.append(user)
     elif step == "summarize":
-        out.append("Trả lời đúng 11 dòng: tiêu đề | ý 1 | nguồn 1 | ý 2 | nguồn 2 | ý 3 | nguồn 3 | vì sao quan trọng | "
-                   "nên làm gì | mục tiêu (dau_tu,nghe_y,dia_chinh_tri) | đầu tư 1/0")
+        out.append("Trả lời đúng 12 dòng: tiêu đề | ý 1 | nguồn 1 | ý 2 | nguồn 2 | ý 3 | nguồn 3 | vì sao quan trọng | "
+                   "nên làm gì | mục tiêu (dau_tu,nghe_y,dia_chinh_tri) | đầu tư 1/0 | có gì mới (- nếu không có)")
+        old = re.search(r"<the_cu>\n(.*?)</the_cu>", user, re.S)
+        if old:
+            out.append("THẺ CŨ (các nguồn dưới đây là bài mới sau thẻ này; chỉ là báo đưa lại thì dòng 12 ghi -):\n"
+                       + old.group(1).rstrip())
         for m in re.finditer(r'<nguon id="(\d+)" ten="(.*?)">\ntieu_de: (.*?)\nnoi_dung: (.*?)\n</nguon>', user, re.S):
             out.append(f"[{m[1]}] {m[2]} | {m[3]}\n    {m[4][:1500].replace(chr(10), ' ')}")
     return "\n".join(out)
@@ -95,14 +99,17 @@ def parse_answer(step: str, text: str, user: str) -> str:
         return ClusterResult(decisions=decisions).model_dump_json()
     if step == "summarize":
         lines = [l.strip() for l in text.splitlines() if l.strip()]
-        if len(lines) != 11:
-            raise ValueError(f"Thẻ cần đúng 11 dòng, đang có {len(lines)}")
-        t, k1, s1, k2, s2, k3, s3, why, todo, goals, inv = lines
+        if len(lines) not in (11, 12):
+            raise ValueError(f"Thẻ cần đúng 12 dòng, đang có {len(lines)}")
+        if len(lines) == 11:
+            lines.append("-")
+        t, k1, s1, k2, s2, k3, s3, why, todo, goals, inv, changed = lines
         card = {"title_vi": t, "key_points": [{"text": k1, "source_id": int(s1)}, {"text": k2, "source_id": int(s2)},
                                               {"text": k3, "source_id": int(s3)}],
                 "why_it_matters": why, "what_to_do": todo,
                 "affected_goals": [g.strip() for g in goals.split(",") if g.strip()],
-                "is_investment_related": inv == "1"}
+                "is_investment_related": inv == "1",
+                "what_changed": "" if changed.strip() in ("-", "") else changed.strip()}
         return EventCard(**card).model_dump_json()
     raise ValueError(f"Không biết bước {step}")
 

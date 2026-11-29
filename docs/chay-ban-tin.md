@@ -37,12 +37,13 @@ Lệnh in ra một đề đang chờ, kèm định dạng câu trả lời gọn
    ```
 3. Chạy tiếp: `.venv/bin/python -m pipeline.hand next`
 
-Thường có khoảng 6 đề chấm điểm (50 bài một đề), 3–6 đề gộp sự kiện, 10–15 đề viết thẻ.
+Thường có khoảng 6 đề chấm điểm (50 bài một đề), 3–6 đề gộp sự kiện, 10–15 đề viết thẻ (một số là thẻ cũ cần xét có diễn biến mới không).
 
 Lưu ý:
 - **Chấm điểm:** đủ mọi bài, mỗi bài một dòng. Phần lớn bài chỉ đáng 3–6 điểm. Người đọc hay chê AI chấm thấp tin địa chính trị gần Việt Nam (Biển Đông, thuế quan), tin lãi suất và tin AI y tế.
 - **Gộp sự kiện:** chỉ gộp các bài nói cùng một chuyện cụ thể. Dùng `e<mã>` để gắn vào sự kiện đã có trong `<su_kien_dang_mo>`.
 - **Viết thẻ:** chỉ dựa vào nguồn được đưa. "Nên làm gì" luôn phải có việc cụ thể (mốc ngày, chỉ số, tài liệu); không bao giờ chỉ viết "chỉ cần nắm thông tin". Không khuyên mua bán mã cụ thể.
+- **Thẻ cũ (đề có mục THẺ CŨ):** sự kiện đã lên bản tin hôm trước, nguồn trong đề là bài mới thu thập sau đó. Dòng 12 ghi một câu nói rõ diễn biến mới thật (quyết định, văn bản, số liệu, phản ứng mới). Nếu chỉ là báo khác đưa lại chuyện cũ thì dòng 12 ghi `-`: thẻ cũ được giữ nguyên và tin không hiện lại. Đừng coi bài tổng hợp, bình luận lại là diễn biến mới.
 - Nếu `answer` báo sai khuôn thì sửa và gửi lại. Không sửa mã nguồn trong lượt chạy hằng ngày.
 
 ## 3b. Viết bài phân tích sâu cho tin từ 7 điểm (có kiểm chứng từng câu)
@@ -50,6 +51,10 @@ Lưu ý:
 ```bash
 .venv/bin/python -m pipeline.deep list
 ```
+Danh sách ghi rõ mỗi sự kiện là **VIẾT BÀI MỚI** hay **CHỈ VIẾT THÊM MỤC CẬP NHẬT**:
+- Viết bài mới: làm đủ các bước dưới đây.
+- Chỉ viết thêm mục Cập nhật (tin cũ có diễn biến mới): in bài cũ bằng `.venv/bin/python -m pipeline.deep show <mã>`, chép lại nguyên bài, thêm mục `## Cập nhật dd/mm` ngay dưới sapo (tối đa 400 từ, chỉ nêu phần mới, có dẫn nguồn mới), sửa câu cũ nào đã lỗi thời, thêm nguồn mới vào cuối mục Nguồn. Chỉ cần `deep fetch` các nguồn mới; câu cũ giữ nguyên không phải đối chiếu lại. Không viết lại cả bài.
+
 Làm lần lượt từng sự kiện, điểm cao trước:
 1. **Lưu nguyên văn nguồn:** `.venv/bin/python -m pipeline.deep fetch <mã> <url>` cho từng bài báo và từng nguồn gốc, rồi đọc file đã lưu bằng Read. Đường dẫn `news.google.com` thì dùng WebSearch tìm bài gốc theo tiêu đề cộng tên báo. Chỉ khi `fetch` không được mới dùng WebFetch và lưu bằng `deep save <mã> <url>`.
 2. **Gửi bản nháp:**
@@ -95,5 +100,6 @@ Viết báo cáo bằng tiếng Việt, dưới 120 từ, gồm:
 - số bài thu thập, số bài đã chấm, số sự kiện, số thẻ;
 - số bài phân tích đã viết, tổng số nguồn đã đọc toàn văn, các sự kiện bị bỏ qua (không đọc được nguồn, hoặc không kiểm chứng được sau 2 vòng sửa);
 - tỷ lệ câu khớp ngay lần viết đầu, cộng dồn mọi bài hôm nay (ví dụ "lần viết đầu khớp 152/160 câu = 95%");
-- 3 tin lớn nhất;
+- số tin mới và số tin cũ có diễn biến mới trên trang;
+- 3 tin mới lớn nhất;
 - các lỗi nếu có.

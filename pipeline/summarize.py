@@ -1,4 +1,5 @@
 """Bước viết thẻ: với mỗi sự kiện đủ điểm, đưa vài bài nguồn cho Haiku viết thẻ tiếng Việt."""
+import json
 from datetime import datetime, timezone
 from html import escape
 
@@ -45,8 +46,16 @@ def fetch_fulltext(client: httpx.Client | None, row, max_chars: int) -> str:
     return text[:max_chars]
 
 
-def build_user_message(sources: list[dict]) -> str:
-    parts = ["Viết thẻ tin cho sự kiện được các nguồn sau đưa tin:\n"]
+def build_user_message(sources: list[dict], old_card: dict | None = None) -> str:
+    parts = []
+    if old_card:
+        points = "\n".join(f"- {kp['text']}" for kp in old_card.get("key_points", []))
+        parts.append(
+            "Sự kiện này đã có thẻ từ trước. Các nguồn dưới đây là bài MỚI thu thập sau thẻ cũ. Xét xem có diễn biến "
+            "mới thật sự không. Có thì viết lại thẻ theo tình hình mới nhất và điền what_changed; chỉ là báo khác "
+            "đưa lại chuyện cũ thì để what_changed trống.\n"
+            f"<the_cu>\ntieu_de: {escape(old_card.get('title_vi', ''))}\n{escape(points)}\n</the_cu>\n")
+    parts.append("Viết thẻ tin cho sự kiện được các nguồn sau đưa tin:\n")
     for s in sources:
         body = s["text"] or s["summary"] or "(chỉ có tiêu đề)"
         parts.append(
@@ -73,6 +82,7 @@ def to_card(card: EventCard, sources: list[dict], model: str) -> dict:
         "what_to_do": card.what_to_do.strip(),
         "affected_goals": list(dict.fromkeys(card.affected_goals)),
         "disclaimer": INVESTMENT_DISCLAIMER if card.is_investment_related else None,
+        "what_changed": card.what_changed.strip(),
         "sources": [{"id": s["id"], "name": s["name"], "url": s["url"], "title": s["title"]} for s in sources],
         "model": model,
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -89,20 +99,32 @@ def summarize(conn, llm, settings: dict, http_client: httpx.Client | None) -> tu
     system = system_prompt("summarize")
     written, errors = 0, []
     for event in events:
-        rows = pick_sources(db.event_articles(conn, event["id"]), cfg["max_sources"])
+        old_card = json.loads(event["card_json"]) if event["card_json"] else None
+        pool = db.articles_since(conn, event["id"], old_card.get("generated_at") if old_card else None) \
+            if old_card else db.event_articles(conn, event["id"])
+        if not pool:
+            db.mark_card_checked(conn, event["id"], event["source_count"])
+            continue
+        rows = pick_sources(pool, cfg["max_sources"])
         sources = []
         for i, r in enumerate(rows, start=1):
             text = fetch_fulltext(http_client, r, cfg["fulltext_chars"]) if i <= cfg["fetch_fulltext"] else ""
             sources.append({"id": i, "name": r["source"], "url": r["url"], "title": r["title"],
                             "summary": r["summary"] or "", "text": text})
         try:
-            card = llm.parse("summarize", system, build_user_message(sources), EventCard, 6000)
+            card = llm.parse("summarize", system, build_user_message(sources, old_card), EventCard, 6000)
         except BudgetExceeded as e:
             errors.append(str(e))
             break
         except (LLMError, anthropic.APIError) as e:
             errors.append(f"Viết thẻ lỗi ở sự kiện {event['id']}: {e}")
             continue
-        db.save_card(conn, event["id"], to_card(card, sources, settings["models"]["summarize"]), event["source_count"])
+        if old_card and not card.what_changed.strip():
+            db.mark_card_checked(conn, event["id"], event["source_count"])  # chỉ là báo đưa lại: giữ thẻ cũ
+            continue
+        new_card = to_card(card, sources, settings["models"]["summarize"])
+        if not old_card:
+            new_card["what_changed"] = ""
+        db.save_card(conn, event["id"], new_card, event["source_count"], developed=bool(old_card))
         written += 1
     return written, errors

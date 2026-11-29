@@ -82,3 +82,6 @@ class EventCard(BaseModel):
     what_to_do: str = Field(description="Nên làm gì trong tuần này, 1–2 việc cụ thể")
     affected_goals: list[Goal]
     is_investment_related: bool = Field(description="True nếu thẻ có bàn tới tài sản hoặc thị trường")
+    what_changed: str = Field(default="", description=(
+        "Chỉ khi có <the_cu>: một câu nêu diễn biến mới thật sự so với thẻ cũ (quyết định, số liệu, văn bản, "
+        "phản ứng mới). Nếu bài mới chỉ đưa lại chuyện cũ thì để trống."))

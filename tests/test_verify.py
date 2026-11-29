@@ -157,3 +157,44 @@ def test_import_article_checks(tmp_path):
     assert import_article_checks(ratings, conn) == 2
     acc = article_accuracy(conn)
     assert acc["checked_articles"] == 2 and acc["human_wrong"] == 2 and acc["human_claims"] == 70
+
+
+def test_next_day_update_only_checks_new_sentences(tmp_path, monkeypatch, capsys):
+    """Hôm sau (phiên mới, không còn file nguồn cũ): chép lại bài, thêm mục Cập nhật → chỉ câu mới phải đối chiếu."""
+    import shutil
+    conn, eid, base = setup_event(tmp_path)
+    path = tmp_path / "t.db"
+    run("draft", eid, base, path, draft_text(), monkeypatch, capsys)
+    claims = load_state(eid, base)["claims"]
+    answer = []
+    for c in claims:
+        if c["cites"] == [1] and "3,75" in c["text"]:
+            answer.append(f'{c["n"]} | khop | 1 | "held its benchmark rate steady at a range of 3.75% to 4%"')
+        elif "PCE" in c["text"]:
+            answer.append(f'{c["n"]} | khop | 2 | "Core PCE inflation rose 3.8 percent over the past year"')
+        elif "9–10/12" in c["text"]:
+            answer.append(f'{c["n"]} | khop | 3 | "the committee will meet again on December 9 and 10"')
+        elif not c["cites"]:
+            answer.append(f'{c["n"]} | nhan_dinh | - | -')
+        else:
+            answer.append(f'{c["n"]} | khop | {c["cites"][0]} | "{ {1: SRC1, 2: SRC2, 3: SRC3}[c["cites"][0]][:60] }"')
+    run("verify", eid, base, path, "\n".join(answer), monkeypatch, capsys)
+    assert run("write", eid, base, path, "", monkeypatch, capsys)[0] == 0
+
+    shutil.rmtree(base)  # phiên ngày hôm sau: thư mục nguồn tạm đã mất
+    code, old_md = run("show", eid, base, path, "", monkeypatch, capsys)
+    new_src = "https://apnews.com/canada"
+    save_source(eid, new_src, "Canada announced retaliatory tariffs of 25 percent on US steel on Saturday. " * 3,
+                "nguyen_van", base)
+    updated = old_md.replace("## Chuyện gì đã xảy ra",
+                             "## Cập nhật 29/11\nCanada công bố thuế trả đũa 25% với thép Mỹ [4].\n\n## Chuyện gì đã xảy ra", 1)
+    updated = updated.rstrip() + f"\n4 | AP | {new_src} | báo | toàn văn | phản ứng của Canada\n"
+    code, out = run("draft", eid, base, path, updated, monkeypatch, capsys)
+    assert code == 0 and "1 câu cần đối chiếu" in out, out
+    n = [c for c in load_state(eid, base)["claims"] if "Canada" in c["text"]][0]["n"]
+    run("verify", eid, base, path, f'{n} | khop | 4 | "Canada announced retaliatory tariffs of 25 percent on US steel"',
+        monkeypatch, capsys)
+    code, out = run("write", eid, base, path, "", monkeypatch, capsys)
+    assert code == 0
+    v = json.loads(db.connect(path).execute("SELECT article_json FROM events WHERE id=?", (eid,)).fetchone()[0])["verification"]
+    assert v["first_checked"] == 1 and v["first_ok"] == 1  # tỷ lệ lần đầu chỉ tính câu mới

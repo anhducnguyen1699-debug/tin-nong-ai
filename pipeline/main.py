@@ -81,7 +81,8 @@ def run(args) -> int:
                     f"{sum(1 for s in report.values() if s.startswith('LỖI'))}/{len(report)} nguồn lỗi.")
 
           if args.sample:
-              skipped = db.skip_unsampled(conn, settings["collect"]["max_age_hours"], args.sample)
+              skipped = db.skip_unsampled(conn, settings["collect"]["max_age_hours"], args.sample,
+                                        settings["collect"].get("google_news_share", 0.4))
               if skipped:
                   print(f"Lấy mẫu: giữ {args.sample} bài đều theo nguồn, bỏ {skipped} bài.")
           rows = db.unscored_articles(conn, settings["collect"]["max_age_hours"], args.limit)

@@ -97,6 +97,11 @@ details.article[open] > summary { border-bottom: 1px solid var(--line); }
 .art .check .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .art .check textarea { width: 100%; min-height: 64px; font: .86rem var(--font-body); color: var(--ink); background: var(--surface);
   border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+.section-h { font: 600 .95rem var(--font-display); color: var(--muted); margin: 12px 2px 0; }
+.changed { margin: 0; background: var(--accent-soft); color: var(--ink); border-radius: 8px; padding: 8px 10px; font-size: .92rem; }
+.changed .label { color: var(--accent); }
+details.oldcard > div { display: grid; gap: 10px; padding-top: 8px; }
+.art .upd { border-left: 3px solid var(--accent); padding-left: 10px; display: grid; gap: 8px; }
 .empty { color: var(--muted); text-align: center; padding: 32px 0; }
 button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 </style>
@@ -142,8 +147,9 @@ button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px 
   function renderHead() {
     const day = fmt(DATA.generated_at, { weekday: "long", day: "2-digit", month: "2-digit" });
     const time = fmt(DATA.generated_at, { hour: "2-digit", minute: "2-digit" });
-    $("meta").textContent = `Bản tin ${day}, cập nhật ${time} · ${DATA.events.length} sự kiện · ` +
-      `${DATA.events.filter((e) => e.card).length} thẻ đầy đủ`;
+    const fresh = DATA.events.filter((e) => e.is_new !== false).length;
+    $("meta").textContent = `Bản tin ${day}, cập nhật ${time} · ${fresh} tin mới · ` +
+      `${DATA.events.length - fresh} tin cũ có diễn biến mới`;
     $("byline").textContent = DATA.byline || "";
     const age = (Date.now() - new Date(DATA.generated_at).getTime()) / 3.6e6;
     const stale = $("stale");
@@ -278,6 +284,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px 
       el("summary", { text: `Đọc bài phân tích (${a.words} từ · ${a.sources.length} nguồn)` }),
       el("div", { class: "art" },
         verifLine(a.verification),
+        (a.updates || []).map((u) => el("div", { class: "upd" }, el("h3", { text: u.heading }), richText(u.body, a.sources))),
         el("p", { class: "sapo" }, withCites(a.sapo, a.sources)),
         a.sections.map((s) => [el("h3", { text: s.heading }), richText(s.body, a.sources)]),
         el("h3", { text: "Nguồn" }),
@@ -301,14 +308,18 @@ button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px 
         e.source_count ? el("span", { class: "goals", text: `${e.source_count} nguồn` }) : null));
     if (c) {
       node.append(el("h2", { text: c.title_vi }));
-      node.append(el("ul", { class: "points" }, c.key_points.map((kp) => {
+      const isUpdate = e.is_new === false && e.what_changed;
+      if (isUpdate) node.append(el("p", { class: "changed" }, el("span", { class: "label", text: "Có gì mới: " }), e.what_changed));
+      const body = isUpdate ? el("div") : node;
+      if (isUpdate) node.append(el("details", { class: "oldcard" }, el("summary", { text: "Xem lại toàn bộ thẻ" }), body));
+      body.append(el("ul", { class: "points" }, c.key_points.map((kp) => {
         const src = (c.sources || []).find((s) => s.id === kp.source_id);
         return el("li", {}, kp.text, src ? el("sup", {}, el("a", { href: src.url, target: "_blank", rel: "noopener", title: src.name, text: `[${src.id}]` })) : null);
       })));
-      node.append(el("p", { class: "why" }, el("span", { class: "label", text: "Vì sao quan trọng với bạn: " }), c.why_it_matters));
-      node.append(el("p", { class: "todo" }, el("span", { class: "label", text: "Nên làm gì: " }), c.what_to_do));
-      if (c.affected_goals?.length) node.append(el("div", { class: "goals", text: "Ảnh hưởng: " + c.affected_goals.map((g) => GOAL[g] || g).join(", ") }));
-      if (c.disclaimer) node.append(el("p", { class: "disc", text: c.disclaimer }));
+      body.append(el("p", { class: "why" }, el("span", { class: "label", text: "Vì sao quan trọng với bạn: " }), c.why_it_matters));
+      body.append(el("p", { class: "todo" }, el("span", { class: "label", text: "Nên làm gì: " }), c.what_to_do));
+      if (c.affected_goals?.length) body.append(el("div", { class: "goals", text: "Ảnh hưởng: " + c.affected_goals.map((g) => GOAL[g] || g).join(", ") }));
+      if (c.disclaimer) body.append(el("p", { class: "disc", text: c.disclaimer }));
       if (e.article) node.append(articleBox(e.article, e));
     } else if (e.article) {
       node.append(el("h2", { text: e.article.title }));
@@ -334,7 +345,16 @@ button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px 
     const items = filter === "saved" ? savedEvents()
       : DATA.events.filter((e) => filter === "all" ? true : filter === "todo" ? !ratings[e.key]?.worth : e.category === filter);
     const empty = filter === "saved" ? "Chưa lưu tin nào. Bấm Lưu ở cuối thẻ để đọc lại sau." : "Không còn tin nào trong mục này.";
-    $("list").replaceChildren(...(items.length ? items.map(card) : [el("p", { class: "empty", text: empty })]));
+    let nodes;
+    if (!items.length) nodes = [el("p", { class: "empty", text: empty })];
+    else if (filter === "saved") nodes = items.map(card);
+    else {
+      const fresh = items.filter((e) => e.is_new !== false), upd = items.filter((e) => e.is_new === false);
+      nodes = [el("h2", { class: "section-h", text: `Tin mới hôm nay (${fresh.length})` }),
+               ...(fresh.length ? fresh.map(card) : [el("p", { class: "empty", text: "Không có tin mới đủ điểm trong mục này." })])];
+      if (upd.length) nodes.push(el("h2", { class: "section-h", text: `Cập nhật tin cũ (${upd.length})` }), ...upd.map(card));
+    }
+    $("list").replaceChildren(...nodes);
     openMore.forEach((id) => { const d = id && document.querySelector(`#${CSS.escape(id)} details.more`); if (d) d.open = true; });
     openArt.forEach((id) => { const d = id && document.querySelector(`#${CSS.escape(id)} details.article`); if (d) d.open = true; });
     openEvid.forEach((id) => { const d = id && document.querySelector(`#${CSS.escape(id)} details.evid`); if (d) d.open = true; });

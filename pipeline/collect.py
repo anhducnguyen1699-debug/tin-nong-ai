@@ -195,6 +195,12 @@ def build_jobs(sources: dict, window: str = "1d") -> list[dict]:
     for q in queries:
         jobs.append({"kind": "gnews", "name": f"Google News: {q['query']}",
                      "url": google_news_url(q["query"], q.get("lang", "en"), window), "cfg": q})
+    # Tin nổi bật theo chủ đề do Google News xếp hạng: để bắt chuyện mới mà từ khóa cố định không nghĩ tới
+    for t in sources.get("google_news_topics") or []:
+        locale = GOOGLE_NEWS_LOCALES.get(t.get("lang", "en"), GOOGLE_NEWS_LOCALES["en"])
+        jobs.append({"kind": "gnews", "name": f"Google News nổi bật: {t['topic']} ({t.get('lang', 'en')})",
+                     "url": f"https://news.google.com/rss/headlines/section/topic/{t['topic']}?{locale}",
+                     "cfg": {"query": f"topic:{t['topic']}", **t}})
     return jobs
 
 
@@ -207,7 +213,8 @@ def run_job(client: httpx.Client, job: dict, settings: dict) -> list[Article]:
     if job["kind"] == "reddit":
         return parse_reddit(resp.json(), job["cfg"])
     if job["kind"] == "gnews":
-        return parse_google_news(resp.content, job["cfg"], c["max_age_hours"], c["per_source_limit"])
+        limit = job["cfg"].get("limit") or c.get("google_news_limit", c["per_source_limit"])
+        return parse_google_news(resp.content, job["cfg"], c["max_age_hours"], limit)
     return parse_rss(resp.content, job["cfg"], c["max_age_hours"], c["per_source_limit"])
 
 

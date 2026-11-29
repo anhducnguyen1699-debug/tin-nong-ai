@@ -48,6 +48,8 @@ summarize:
 collect:
   max_age_hours: 36
   per_source_limit: 30
+  google_news_limit: 8           # mỗi từ khóa Google News chỉ lấy 8 bài đầu (bài sau thường là báo nhỏ đưa lại)
+  google_news_share: 0.4         # khi lấy mẫu, bài Google News chiếm tối đa 40%
   timeout_seconds: 15
   user_agent: "Mozilla/5.0 (compatible; tin-nong-ai/0.1; personal news reader)"
 
@@ -63,4 +65,5 @@ deep:                            # bài phân tích sâu do Claude trong phiên 
   rewrite_new_sources: 2
   max_fix_rounds: 2              # sau 2 vòng sửa mà còn câu không có bằng chứng thì bỏ bài
   evidence_max_words: 30         # đoạn trích bằng chứng lưu kèm mỗi câu
-  evidence_min_ratio: 90         # độ giống tối thiểu (0-100) giữa đoạn trích và file nguồn
+  evidence_min_ratio: 90
+  update_max_words: 400          # mục "Cập nhật" cho tin cũ có diễn biến mới         # độ giống tối thiểu (0-100) giữa đoạn trích và file nguồn

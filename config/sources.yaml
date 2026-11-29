@@ -48,6 +48,15 @@ google_news:
   - {query: "tỷ giá USD", lang: vi}
   - {query: "VN-Index", lang: vi}
 
+# Tin nổi bật theo chủ đề (Google tự xếp hạng), mỗi chủ đề 8 bài: bắt chuyện mới ngoài các từ khóa trên
+google_news_topics:
+  - {topic: WORLD, lang: en}
+  - {topic: BUSINESS, lang: en}
+  - {topic: TECHNOLOGY, lang: en}
+  - {topic: HEALTH, lang: en}
+  - {topic: WORLD, lang: vi}
+  - {topic: BUSINESS, lang: vi}
+
 hacker_news:
   enabled: true
   min_points: 150

@@ -109,7 +109,8 @@ def is_claim(sentence: str) -> bool:
 
 def extract_claims(article: dict) -> list[dict]:
     claims = []
-    blocks = [("Sapo", article["sapo"])] + [(s["heading"], s["body"]) for s in article["sections"]]
+    blocks = ([(u["heading"], u["body"]) for u in article.get("updates", [])] + [("Sapo", article["sapo"])]
+              + [(s["heading"], s["body"]) for s in article["sections"]])
     for heading, body in blocks:
         for sent in split_sentences(body):
             if is_claim(sent):
@@ -254,6 +255,16 @@ def save_state(event_id: int, state: dict, base: Path = SOURCES_DIR) -> None:
     p.write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
+def seed_history(article: dict) -> dict:
+    """Kết quả đối chiếu của bài đã đăng hôm trước: câu chép lại y nguyên thì không phải kiểm lại."""
+    out = {}
+    for it in (article.get("verification") or {}).get("items", []):
+        if it["verdict"] in OK:
+            out[claim_key(it)] = {"verdict": it["verdict"], "evidence": it.get("evidence", []), "note": "",
+                                  "weak": it.get("weak", False), "carried": True}
+    return out
+
+
 def new_draft(state: dict, draft_text: str, claims: list[dict]) -> dict:
     """Bản nháp mới: câu nào giữ nguyên chữ và nguồn so với vòng trước, đã khớp, thì giữ kết quả; còn lại kiểm lại."""
     history = state.get("history", {})
@@ -261,7 +272,7 @@ def new_draft(state: dict, draft_text: str, claims: list[dict]) -> dict:
     for c in claims:
         old = history.get(claim_key(c))
         if old and old["verdict"] in OK:
-            results[str(c["n"])] = old
+            results[str(c["n"])] = {**old, "carried": True}
     return {**state, "rounds": state["rounds"] + 1, "draft": draft_text, "claims": claims, "results": results}
 
 
@@ -279,12 +290,15 @@ def apply_answer(state: dict, answers: dict[int, list[dict]], sources: dict[int,
         history[claim_key(by_n[n])] = r
     state = {**state, "results": results, "history": history}
     if state["first"] is None and all(str(c["n"]) in results for c in state["claims"]):
-        state["first"] = summarize(state)  # tỷ lệ của lần viết đầu: đo mức AI viết sai trước khi được sửa
+        # tỷ lệ của lần viết đầu: đo mức AI viết sai trước khi được sửa. Không tính câu chép lại từ bài đã kiểm.
+        state["first"] = summarize(state, skip_carried=True)
     return state
 
 
-def summarize(state: dict) -> dict:
+def summarize(state: dict, skip_carried: bool = False) -> dict:
     res = [state["results"].get(str(c["n"]), {"verdict": "chua_kiem"}) for c in state["claims"]]
+    if skip_carried:
+        res = [r for r in res if not r.get("carried")]
     factual = [r for r in res if r["verdict"] != "nhan_dinh"]
     return {
         "claims": len(res),
