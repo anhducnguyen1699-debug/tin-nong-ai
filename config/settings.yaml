@@ -18,6 +18,10 @@ prices_per_million:
   claude-sonnet-5-5: {input: 2.00, output: 10.00}
   claude-opus-5-5: {input: 4.00, output: 20.00}
 
+issue:                           # chu kỳ bản tin
+  period_days: 3                 # mỗi lượt tổng hợp tin của 3 ngày gần nhất (lịch chạy 6h12 ngày 1, 4, 7, …, 28)
+  sample: 800                    # số bài đem chấm mỗi lượt (lấy đều theo nguồn)
+
 budget:
   monthly_usd_limit: 9.0         # vượt mức này thì bỏ bước viết thẻ, chỉ chấm điểm
 
@@ -25,7 +29,7 @@ scoring:
   weights: {importance: 0.5, impact: 0.3, hotness: 0.2}
   show_min: 5.0                  # dưới mức này không hiện trên trang
   summarize_min: 6.5             # từ mức này trở lên mới viết thẻ đầy đủ (hạ từ 7,0 theo phiếu chấm 27/11)
-  max_summaries_per_run: 15
+  max_summaries_per_run: 30
 
 classify:
   batch_size: 20

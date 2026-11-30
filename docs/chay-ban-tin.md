@@ -1,6 +1,6 @@
-# Quy trình chạy bản tin mỗi sáng (Claude làm phần AI, không gọi API)
+# Quy trình chạy bản tin 3 ngày một lần (Claude làm phần AI, không gọi API)
 
-Tài liệu này dành cho phiên Claude chạy tự động lúc 6h12 sáng (giờ Việt Nam). Làm đúng thứ tự, không hỏi lại người dùng. Bước nào bị chặn (mạng, quyền, lỗi) thì ghi lại để báo cáo ở bước 6 rồi làm tiếp các bước còn lại nếu được.
+Tài liệu này dành cho phiên Claude chạy tự động lúc 6h12 sáng (giờ Việt Nam) các ngày 1, 4, 7, …, 28 hằng tháng. Mỗi lượt tổng hợp tin của 3 ngày gần nhất (số ngày đặt ở `issue.period_days` trong `config/settings.yaml`, mã tự đọc, không cần thêm tham số). Làm đúng thứ tự, không hỏi lại người dùng. Bước nào bị chặn (mạng, quyền, lỗi) thì ghi lại để báo cáo ở bước 6 rồi làm tiếp các bước còn lại nếu được.
 
 Trang đọc tin: https://claude.ai/artifact/M9tBfkKnfHdPBSLd53T91E
 
@@ -25,7 +25,7 @@ Không có phiếu nào thì bỏ qua bước này. Phiếu "Hữu ích/Bỏ qua
 ## 3. Chạy đường ống
 ```bash
 .venv/bin/python -m pipeline.hand reset
-.venv/bin/python -m pipeline.hand next --collect --sample 300
+.venv/bin/python -m pipeline.hand next --collect --sample 800
 ```
 Lệnh in ra một đề đang chờ, kèm định dạng câu trả lời gọn ở dòng đầu. Lặp lại vòng sau tới khi lệnh in `XONG`:
 1. Đọc đề, trả lời theo luật ở bước 2.
@@ -37,7 +37,7 @@ Lệnh in ra một đề đang chờ, kèm định dạng câu trả lời gọn
    ```
 3. Chạy tiếp: `.venv/bin/python -m pipeline.hand next`
 
-Thường có khoảng 6 đề chấm điểm (50 bài một đề), 3–6 đề gộp sự kiện, 10–15 đề viết thẻ (một số là thẻ cũ cần xét có diễn biến mới không).
+Thường có khoảng 16 đề chấm điểm (50 bài một đề), 3–6 đề gộp sự kiện, 15–30 đề viết thẻ (một số là thẻ cũ cần xét có diễn biến mới không).
 
 Lưu ý:
 - **Chấm điểm:** đủ mọi bài, mỗi bài một dòng. Phần lớn bài chỉ đáng 3–6 điểm. Người đọc hay chê AI chấm thấp tin địa chính trị gần Việt Nam (Biển Đông, thuế quan), tin lãi suất và tin AI y tế.
@@ -90,7 +90,7 @@ Trước hết dùng `Artifact` với `action: "read"` và `url` của trang đ�
 ## 5. Lưu dữ liệu
 ```bash
 git add data/tin.db tests/golden.json
-git commit -m "Bản tin ngày $(TZ=Asia/Ho_Chi_Minh date +%d/%m)"
+git commit -m "Bản tin 3 ngày đến $(TZ=Asia/Ho_Chi_Minh date +%d/%m)"
 git pull --rebase origin main   # phòng khi trong ngày có thay đổi mã được đẩy lên
 git push origin main
 ```

@@ -32,3 +32,12 @@ def load_prompt(name: str) -> str:
 def system_prompt(step: str) -> str:
     """Hướng dẫn hệ thống của một bước = vai trò của bước đó + hồ sơ người đọc."""
     return f"{load_prompt(step)}\n\n---\n\n{load_profile()}"
+
+
+def period_days(settings: dict) -> int:
+    return int((settings.get("issue") or {}).get("period_days", 1))
+
+
+def issue_hours(settings: dict) -> int:
+    """Khoảng thời gian một bản tin bao quát, cộng 12 giờ dư phòng giờ chạy xê dịch."""
+    return 24 * period_days(settings) + 12

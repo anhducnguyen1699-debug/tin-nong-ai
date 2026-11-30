@@ -24,8 +24,8 @@ class CardLLM:
                          is_investment_related=True, what_changed=self.what_changed)
 
 
-def old_event(conn, hours_ago=30):
-    """Sự kiện xuất hiện từ hôm qua, đã có thẻ, hôm nay có thêm 3 báo đưa lại."""
+def old_event(conn, hours_ago=100):
+    """Sự kiện xuất hiện từ bản tin trước (100 giờ trước), đã có thẻ, hôm nay có thêm 3 báo đưa lại."""
     db.insert_articles(conn, [("a", Article(url="https://bbc.com/a", title="US tariffs", source="BBC"))])
     eid = db.create_event(conn, "US tariffs", "thoi_su_kinh_te")
     db.attach(conn, 1, eid)
@@ -91,3 +91,14 @@ def test_update_section_parsed_and_round_trips():
     assert a["updates"][0]["heading"] == "Cập nhật 29/11" and len(a["sections"]) == 6
     again = parse_article(to_markdown(a), SETTINGS)
     assert again["updates"] == a["updates"] and again["sections"] == a["sections"] and again["sources"] == a["sources"]
+
+
+def test_three_day_issue_counts_older_events_as_new(tmp_path):
+    from pipeline.config import issue_hours
+    assert SETTINGS["issue"]["period_days"] == 3 and issue_hours(SETTINGS) == 84
+    conn = db.connect(tmp_path / "t.db")
+    old_event(conn, hours_ago=50)  # 2 ngày trước: vẫn thuộc bản tin 3 ngày này
+    data = build_data(conn, SETTINGS)
+    assert data["period_days"] == 3 and [e["is_new"] for e in data["events"]] == [True]
+    one_day = {**SETTINGS, "issue": {"period_days": 1}}
+    assert build_data(conn, one_day)["events"] == []  # bản tin 1 ngày thì tin 50 giờ trước là tin cũ

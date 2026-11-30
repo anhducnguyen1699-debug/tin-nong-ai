@@ -126,7 +126,8 @@ button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px 
   const GOAL = { dau_tu: "Đầu tư", nghe_y: "Thu nhập nghề y nhờ AI", dia_chinh_tri: "Địa chính trị & kinh tế" };
   const FILTERS = [["all", "Tất cả"], ["ai_cong_nghe", "AI & công nghệ"], ["thoi_su_kinh_te", "Thời sự & kinh tế"],
                    ["saved", "Đã lưu"], ["todo", "Chưa phản hồi"]];
-  const STALE_HOURS = 30;  // chạy mỗi sáng: quá 30 giờ chưa có lượt mới là có vấn đề
+  const PERIOD = DATA.period_days || 1;
+  const STALE_HOURS = PERIOD * 24 + 30;  // quá hạn lượt kế tiếp hơn 1 ngày mà chưa có bản mới là có vấn đề
   const ratings = {};      // key -> phản hồi đã lưu (kèm ảnh chụp sự kiện)
   const chains = {};       // key -> chuỗi ghi tuần tự cho từng phiếu
   let db = null, filter = "all";
@@ -148,13 +149,15 @@ button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px 
     const day = fmt(DATA.generated_at, { weekday: "long", day: "2-digit", month: "2-digit" });
     const time = fmt(DATA.generated_at, { hour: "2-digit", minute: "2-digit" });
     const fresh = DATA.events.filter((e) => e.is_new !== false).length;
-    $("meta").textContent = `Bản tin ${day}, cập nhật ${time} · ${fresh} tin mới · ` +
-      `${DATA.events.length - fresh} tin cũ có diễn biến mới`;
+    const from = fmt(new Date(new Date(DATA.generated_at).getTime() - PERIOD * 864e5).toISOString(), { day: "2-digit", month: "2-digit" });
+    const to = fmt(DATA.generated_at, { day: "2-digit", month: "2-digit" });
+    $("meta").textContent = (PERIOD > 1 ? `Bản tin ${PERIOD} ngày (${from}–${to}), ` : `Bản tin ${day}, `) +
+      `cập nhật ${time} · ${fresh} tin mới · ${DATA.events.length - fresh} tin cũ có diễn biến mới`;
     $("byline").textContent = DATA.byline || "";
     const age = (Date.now() - new Date(DATA.generated_at).getTime()) / 3.6e6;
     const stale = $("stale");
     stale.hidden = !(age > STALE_HOURS);
-    stale.textContent = `Bản tin đã cũ: lượt gần nhất chạy cách đây ${Math.round(age)} giờ. Lượt sáng nay có thể đã lỗi.`;
+    stale.textContent = `Bản tin đã cũ: lượt gần nhất chạy cách đây ${Math.round(age)} giờ. Lượt gần nhất có thể đã lỗi.`;
   }
 
   function renderTabs() {
@@ -350,7 +353,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px 
     else if (filter === "saved") nodes = items.map(card);
     else {
       const fresh = items.filter((e) => e.is_new !== false), upd = items.filter((e) => e.is_new === false);
-      nodes = [el("h2", { class: "section-h", text: `Tin mới hôm nay (${fresh.length})` }),
+      nodes = [el("h2", { class: "section-h", text: `${PERIOD > 1 ? `Tin mới ${PERIOD} ngày qua` : "Tin mới hôm nay"} (${fresh.length})` }),
                ...(fresh.length ? fresh.map(card) : [el("p", { class: "empty", text: "Không có tin mới đủ điểm trong mục này." })])];
       if (upd.length) nodes.push(el("h2", { class: "section-h", text: `Cập nhật tin cũ (${upd.length})` }), ...upd.map(card));
     }

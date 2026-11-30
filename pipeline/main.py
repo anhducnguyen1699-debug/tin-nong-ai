@@ -15,7 +15,7 @@ from . import db
 from .classify import classify
 from .cluster import cluster
 from .collect import collect_all, make_client
-from .config import ROOT, load_settings, load_sources
+from .config import ROOT, load_settings, load_sources, issue_hours, period_days
 from .llm import LLM, HandLLM, HandoffPending
 from .models import CATEGORY_LABELS, GOAL_LABELS
 from .summarize import summarize
@@ -24,8 +24,9 @@ DEFAULT_DB = ROOT / "data" / "tin.db"
 
 
 def print_cards(conn, settings: dict, limit: int = 10) -> None:
-    rows = db.events_for_preview(conn, since_hours=24, min_score=settings["scoring"]["show_min"])
-    print(f"\n===== {len(rows)} sự kiện từ {settings['scoring']['show_min']} điểm trở lên (24 giờ qua) =====")
+    rows = db.events_for_preview(conn, since_hours=issue_hours(settings), min_score=settings["scoring"]["show_min"])
+    print(f"\n===== {len(rows)} sự kiện từ {settings['scoring']['show_min']} điểm trở lên "
+          f"({period_days(settings)} ngày qua) =====")
     for e in rows[:limit]:
         card = json.loads(e["card_json"]) if e["card_json"] else None
         cat = CATEGORY_LABELS.get(e["category"], e["category"])
@@ -46,11 +47,15 @@ def print_cards(conn, settings: dict, limit: int = 10) -> None:
 
 def run(args) -> int:
     settings, sources = load_settings(), load_sources()
-    if args.days > 1:
-        settings["collect"]["max_age_hours"] = 24 * args.days
-        settings["collect"]["gnews_window"] = f"{args.days}d"
+    days = args.days or period_days(settings)
+    if args.days:
+        settings.setdefault("issue", {})["period_days"] = days
+    if days > 1:
+        # RSS lấy dư 1 ngày phòng khi hai lượt cách nhau 4 ngày (cuối tháng); Google News chỉ lùi theo đơn vị ngày
+        settings["collect"]["max_age_hours"] = 24 * (days + 1)
+        settings["collect"]["gnews_window"] = f"{days}d"
         settings["collect"]["per_source_limit"] = 100
-        settings["cluster"]["window_hours"] = 24 * args.days
+        settings["cluster"]["window_hours"] = max(settings["cluster"]["window_hours"], 24 * days)
     if args.hand:
         # Claude chấm tay đọc được lô lớn, ít lượt qua lại hơn
         settings["classify"]["batch_size"] = 50
@@ -130,7 +135,7 @@ def main(argv=None) -> int:
     p.add_argument("--limit", type=int, default=None, help="Chỉ chấm tối đa N bài mới nhất")
     p.add_argument("--db", default=str(DEFAULT_DB), help="Đường dẫn file SQLite")
     p.add_argument("--skip-collect", action="store_true", help="Không thu thập, chỉ xử lý bài đã có")
-    p.add_argument("--days", type=int, default=1, help="Lấy tin của N ngày gần nhất (mặc định 1)")
+    p.add_argument("--days", type=int, default=None, help="Lấy tin của N ngày gần nhất (mặc định theo issue.period_days)")
     p.add_argument("--hand", action="store_true", help="Không gọi API: câu trả lời AI do Claude trong phiên viết (xem pipeline/hand.py)")
     p.add_argument("--sample", type=int, default=None, help="Chỉ chấm tối đa N bài, lấy đều theo nguồn; số còn lại bỏ qua")
     p.add_argument("--preview", default=None, help="Xuất trang xem thử HTML ra đường dẫn này")

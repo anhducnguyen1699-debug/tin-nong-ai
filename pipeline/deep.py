@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import db
-from .config import ROOT, load_settings
+from .config import ROOT, issue_hours, load_settings
 from .main import DEFAULT_DB
 from .verify import (LABEL, SOURCES_DIR, VerifyError, apply_answer, extract_claims, failing, fetch_source, fresh_state, seed_history,
                      load_state, new_draft, parse_answer, read_source, save_source, save_state, state_path,
@@ -159,7 +159,7 @@ def parse_article(text: str, settings: dict) -> dict:
 
 def list_pending(conn, settings: dict) -> str:
     cfg = settings["deep"]
-    events = db.events_needing_article(conn, cfg["min_score"], 24, cfg["rewrite_after_hours"],
+    events = db.events_needing_article(conn, cfg["min_score"], issue_hours(settings), cfg["rewrite_after_hours"],
                                        cfg["rewrite_new_sources"], cfg["max_per_run"])
     if not events:
         return "Không có sự kiện nào cần bài phân tích."

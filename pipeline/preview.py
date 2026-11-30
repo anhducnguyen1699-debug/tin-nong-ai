@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import db
+from .config import issue_hours, period_days
 
 TEMPLATE = Path(__file__).resolve().parent / "preview_template.html"
 
@@ -18,8 +19,9 @@ def event_key(event) -> str:
     return f"e{event['id']}-{stamp}"
 
 
-def build_data(conn, settings: dict, since_hours: int = 24, byline: str = "") -> dict:
+def build_data(conn, settings: dict, since_hours: int | None = None, byline: str = "") -> dict:
     show_min = settings["scoring"]["show_min"]
+    since_hours = since_hours or issue_hours(settings)
     events = []
     for e in db.events_for_preview(conn, since_hours, show_min):
         arts = db.event_articles(conn, e["id"])
@@ -48,6 +50,7 @@ def build_data(conn, settings: dict, since_hours: int = 24, byline: str = "") ->
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "show_min": show_min,
+        "period_days": period_days(settings),
         "byline": byline,
         "run_cost_usd": cost,
         "events": events,

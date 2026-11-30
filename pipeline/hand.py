@@ -128,6 +128,7 @@ def main(argv=None) -> int:
     nx = sub.add_parser("next")
     nx.add_argument("--collect", action="store_true", help="Thu thập tin mới trước (chỉ dùng ở lần gọi đầu)")
     nx.add_argument("--sample", type=int, default=None)
+    nx.add_argument("--days", type=int, default=None, help="Số ngày tin (mặc định theo issue.period_days)")
     nx.add_argument("--db", default=None, help="File SQLite (mặc định data/tin.db)")
     sub.add_parser("show")
     sub.add_parser("answer")
@@ -152,6 +153,8 @@ def main(argv=None) -> int:
         extra = [] if args.collect else ["--skip-collect"]
         if args.sample:
             extra += ["--sample", str(args.sample)]
+        if args.days:
+            extra += ["--days", str(args.days)]
         if args.db:
             extra += ["--db", args.db]
         log = run_pipeline(extra)
