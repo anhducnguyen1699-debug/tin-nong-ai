@@ -750,5 +750,37 @@
   "score_judgement": null,
   "action_ok": null,
   "note": ""
+ },
+ {
+  "key": "e1-20261127T231556",
+  "title": "New trade war could be brewing after Trump announces proposed tariff hikes",
+  "title_vi": "Việt Nam vận động đưa thuế Mỹ về mức trung bình châu Á",
+  "source": "ABC News - Breaking News, Latest News and Videos",
+  "summary": "",
+  "category": "thoi_su_kinh_te",
+  "hotness": 10,
+  "ai_score": 8.7,
+  "ai_importance": 8,
+  "ai_impact": 9,
+  "user_worth": true,
+  "score_judgement": "dung",
+  "action_ok": "co",
+  "note": ""
+ },
+ {
+  "key": "e140-20261129T231601",
+  "title": "Democrats to question Jensen Huang on what information he gave Alice Huang",
+  "title_vi": null,
+  "source": "The Verge AI",
+  "summary": "Nvidia's on-again, off-again CEO is scheduled to testify before both houses of Congress this week. Nvidia General Counsel Tim Teter will also face questioning from members of select House committees in a closed-door session on Wednesday. On Tuesday, members of three different House committees, including the intelligence and foreign affairs committees, will sit Huang down […]",
+  "category": "ai_cong_nghe",
+  "hotness": 7.5,
+  "ai_score": 6,
+  "ai_importance": 6,
+  "ai_impact": 5,
+  "user_worth": true,
+  "score_judgement": "thap",
+  "action_ok": null,
+  "note": ""
  }
 ]
