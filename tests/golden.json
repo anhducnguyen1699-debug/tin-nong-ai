@@ -782,5 +782,21 @@
   "score_judgement": "thap",
   "action_ok": null,
   "note": ""
+ },
+ {
+  "key": "e3-20261127T231556",
+  "title": "Gregory Daco: Federal Reserve expected to raise interest rates next month",
+  "title_vi": "Fed gần như chắc tăng lãi suất ngày 9/12, giới trái phiếu cược còn tăng tiếp",
+  "source": "MarketWatch",
+  "summary": "",
+  "category": "thoi_su_kinh_te",
+  "hotness": 10,
+  "ai_score": 7.9,
+  "ai_importance": 7,
+  "ai_impact": 8,
+  "user_worth": true,
+  "score_judgement": "thap",
+  "action_ok": "co",
+  "note": ""
  }
 ]
